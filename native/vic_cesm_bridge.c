@@ -1,8 +1,10 @@
 /* Run VIC's CESM driver from the Python coupling loop in cesm.py.
  *
- * Python passes the clock and NumPy grids. This file includes VIC's own headers
- * so the compiler handles the layout of its soil, forcing and output structs.
- * VIC owns those structs and keeps its model state between calls.
+ * When we tried reading soil cells through VIC's Python wrapper, its soil
+ * struct was missing two fields. Python used the wrong size to locate the
+ * second cell in the array. We fixed the wrapper, but for now we keep native
+ * field access here so the C compiler gets the layout from VIC's own headers.
+ * Python passes the clock and NumPy grids. VIC keeps its state between calls.
  */
 #include <vic_driver_cesm.h>
 
