@@ -52,10 +52,10 @@ class Mf6Config:
 
 @dataclass(frozen=True, slots=True)
 class VicConfig:
-    """fully resolved VIC Image Driver runtime settings."""
+    """VIC runtime settings; Image executable or persistent CESM library."""
 
     working_directory: Path
-    executable: Path
+    executable: Path | None
     global_file: Path
     outputs_directory: Path
     exchange_directory: Path
@@ -74,6 +74,8 @@ class VicConfig:
     preload_library: Path | None = None
     initial_state: Path | None = None
     environment: dict[str, str] = field(default_factory=dict)
+    backend: str = "image"
+    library: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)

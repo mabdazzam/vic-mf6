@@ -167,7 +167,7 @@ def main():
             models=[SimpleNamespace(name=name) for name in ("A", "B")]
         ),
         mf6=SimpleNamespace(start_time=start),
-        vic=SimpleNamespace(),
+        vic=SimpleNamespace(backend="image"),
         coupling=SimpleNamespace(
             exchange_table=table_path,
             surface_runoff_table=None,

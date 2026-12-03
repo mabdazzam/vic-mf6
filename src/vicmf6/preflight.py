@@ -45,6 +45,7 @@ def run_preflight(config: ApplicationConfig) -> dict[str, object]:
 
     return {
         "vic": {
+            "backend": config.vic.backend,
             "global_file": str(config.vic_source.global_file),
             "domain_file": str(config.vic_source.domain_file),
             "parameters_file": str(config.vic_source.parameters_file),

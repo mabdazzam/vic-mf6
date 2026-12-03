@@ -1,11 +1,17 @@
-"""Resolve the public YAML into one validated run configuration.
+"""Load a TOML or YAML run configuration.
 
-VIC and MF6 input decks are authoritative for model metadata. YAML adds only
+VIC and MF6 input decks are authoritative for model metadata. The configuration adds only
 cross-model controls and executable locations, avoiding two competing calendars."""
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 import yaml
 
@@ -38,16 +44,22 @@ from .validation import (
 
 
 def load_config(path: str | Path, *, check_paths: bool = True) -> ApplicationConfig:
-    """read the public yaml and derive everything already owned by VIC or MF6 inputs."""
+    """read the configuration and derive everything already owned by VIC or MF6 inputs."""
 
     source_path = Path(path).expanduser().resolve()
     if not source_path.is_file():
         raise ConfigurationError(f"configuration file was not found: {source_path}")
 
     try:
-        raw = yaml.safe_load(source_path.read_text(encoding="utf-8")) or {}
-    except yaml.YAMLError as exc:
-        raise ConfigurationError(f"failed to parse yaml: {source_path}: {exc}") from exc
+        content = source_path.read_text(encoding="utf-8")
+        if source_path.suffix.lower() == ".toml":
+            raw = tomllib.loads(content)
+        else:
+            raw = yaml.safe_load(content) or {}
+    except (yaml.YAMLError, tomllib.TOMLDecodeError) as exc:
+        raise ConfigurationError(
+            f"failed to parse configuration {source_path}: {exc}"
+        ) from exc
     if not isinstance(raw, dict):
         raise ConfigurationError("top-level configuration must be a mapping")
 
@@ -124,9 +136,20 @@ def load_config(path: str | Path, *, check_paths: bool = True) -> ApplicationCon
         ),
     )
 
+    backend = _text(vic_raw.get("backend", "image"), "vic.backend").lower()
     vic = VicConfig(
         working_directory=vic_source.working_directory,
-        executable=_config_path(config_dir, _required(vic_raw, "executable", "vic")),
+        executable=(
+            _config_path(config_dir, _required(vic_raw, "executable", "vic"))
+            if backend == "image"
+            else None
+        ),
+        backend=backend,
+        library=(
+            _config_path(config_dir, _required(vic_raw, "library", "vic"))
+            if backend == "cesm"
+            else None
+        ),
         global_file=vic_source.global_file,
         outputs_directory=run_directory / "vic" / "outputs",
         exchange_directory=run_directory / "vic" / "exchange",
@@ -135,9 +158,7 @@ def load_config(path: str | Path, *, check_paths: bool = True) -> ApplicationCon
         forcing_prefixes=vic_source.forcing_prefixes,
         exchange_variable="OUT_GW_EXCHANGE",
         runoff_variable=(
-            "OUT_RUNOFF"
-            if coupling.surface_runoff_table is not None
-            else None
+            "OUT_RUNOFF" if coupling.surface_runoff_table is not None else None
         ),
         exchange_output_prefix=vic_source.exchange_output_prefix,
         mpi_processes=_positive_int(

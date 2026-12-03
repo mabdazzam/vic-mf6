@@ -21,6 +21,7 @@ from ..exchange import ExchangeTable
 from ..exchange.runoff import SurfaceRunoffTable
 from ..mf6 import Mf6Runtime
 from ..vic import VicRuntime
+from ..vic.cesm import VicCesmRuntime
 from .parallel import CouplingCommunicator
 
 
@@ -35,7 +36,7 @@ class CouplingSession:
     head_overlap_area_m2: np.ndarray | None
     runoff_table: SurfaceRunoffTable | None = None
     mf6: Mf6Runtime | None = None
-    vic: VicRuntime | None = None
+    vic: VicRuntime | VicCesmRuntime | None = None
     diagnostics: DiagnosticsWriter | None = None
     previous_vic_state: Path | None = None
 
@@ -115,8 +116,11 @@ class CouplingSession:
         )
 
         if parallel.is_controller:
-            session.vic = VicRuntime(config.vic, table, logger=logger)
-            session.previous_vic_state = session.vic.initial_state()
+            if config.vic.backend == "cesm":
+                session.vic = VicCesmRuntime(config.vic, table, logger=logger)
+            else:
+                session.vic = VicRuntime(config.vic, table, logger=logger)
+                session.previous_vic_state = session.vic.initial_state()
             session.diagnostics = DiagnosticsWriter(
                 config.coupling.diagnostics_directory
             )
@@ -154,6 +158,8 @@ class CouplingSession:
         rank fails, entering them in a finally block can deadlock before the CLI
         reaches MPI.Abort. Failures must propagate directly to that abort path.
         """
+        if self.vic is not None and self.config.vic.backend == "cesm":
+            self.vic.finalize()
         if self.mf6 is not None:
             self.mf6.finalize()
             self.worker_comm.Free()

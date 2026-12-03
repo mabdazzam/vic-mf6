@@ -31,7 +31,7 @@ class VicWindowResult:
 
     exchange_grid_mm: np.ndarray
     runoff_grid_mm: np.ndarray | None
-    state_file: Path
+    state_file: Path | None
     maximum_water_error_mm: float | None
     spawn_seconds: float
     output_read_seconds: float

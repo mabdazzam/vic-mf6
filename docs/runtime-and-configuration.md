@@ -33,7 +33,7 @@ python -m pip install -e .
 
 ## Configuration file
 
-Paths relative to the YAML file are resolved from that file's directory.
+The CLI accepts TOML and YAML with the same field names. Paths are relative to the configuration file's directory.
 Absolute paths are useful for external model builds. A minimal configuration
 has this form:
 
@@ -76,7 +76,7 @@ diagnostics:
 
 Model dates, VIC cell metadata, GWF model names, MODFLOW 6 time steps, and API
 package information are discovered from the model input files. They are not
-duplicated in the coupling YAML.
+duplicated in the coupling configuration.
 
 When `surface_runoff_table` is present, the controller also reads VIC
 `OUT_RUNOFF`, converts the window depth to volume using each VIC cell area, and

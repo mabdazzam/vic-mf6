@@ -50,6 +50,8 @@ RUN vic_revision=$(awk -F '|' '$1 == "vic" {print $2}' /tmp/components.lock) \
         /src/vic/vic/drivers/image/vic_image.exe \
         /opt/vicmf6/bin/vic_image.exe
 
+RUN sh /src/vic-mf6/native/build_cesm.sh /src/vic/vic /opt/vicmf6/lib/libvic_cesm.so
+
 # the parallel build produces both the executable and the xmi shared library.
 # the coupler loads the library while the executable remains useful for direct
 # diagnostics and for independent modflow 6 runs inside the image.

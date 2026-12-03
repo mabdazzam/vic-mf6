@@ -15,17 +15,29 @@ import numpy as np
 from ..config import VicConfig
 from ..errors import VicRuntimeError
 from ..exchange import ExchangeTable
+from ..model_inputs.text import _positive_int_text
+from ..model_inputs.vic_global import _vic_entries, _vic_single
 from ..mpi_spawn import spawn_vic
 from ..schedule import CouplingWindow, vic_record_count
 from .global_file import (
     _is_whole_day,
-    _read_positive_int_parameter,
     _render_global_parameter_file,
     _resolve_exchange_output_prefix,
 )
 from .outputs import read_vic_window_outputs
 from .records import PreparedVicWindow, VicWindowResult
 from .restart_files import _state_candidates, _state_path, _write_head_file
+
+
+def exchange_environment(config: VicConfig) -> dict[str, str]:
+    return {
+        **config.environment,
+        "VIC_GW_FORMULATION": "head",
+        "VIC_GW_REFERENCE_DEPTH": "base",
+        "VIC_GW_EXCHANGE_LENGTH_M": f"{config.exchange_length_m:.17g}",
+        "VIC_GW_TEST_KA_SCALE": f"{config.exchange_conductivity_scale:.17g}",
+        "VIC_GW_MAX_DRAIN_FRACTION": "1.0",
+    }
 
 
 class VicRuntime:
@@ -42,9 +54,9 @@ class VicRuntime:
         self.exchange_table = exchange_table
         self.logger = logger
         self.template_text = config.global_file.read_text(encoding="utf-8")
-        self.model_steps_per_day = _read_positive_int_parameter(
-            self.template_text, "MODEL_STEPS_PER_DAY"
-        )
+        entries = _vic_entries(self.template_text.splitlines())
+        steps = _vic_single(entries, "MODEL_STEPS_PER_DAY", config.global_file)
+        self.model_steps_per_day = _positive_int_text(steps, "MODEL_STEPS_PER_DAY")
         self.output_prefix = _resolve_exchange_output_prefix(
             self.template_text,
             exchange_variable=config.exchange_variable,
@@ -100,23 +112,8 @@ class VicRuntime:
         )
         global_file.write_text(rendered, encoding="utf-8")
 
-        environment = dict(self.config.environment)
-        environment.update(
-            {
-                "VIC_GW_FORMULATION": "head",
-                "VIC_GW_HEAD_FILE": str(head_file),
-                "VIC_GW_EXCHANGE_LENGTH_M": f"{self.config.exchange_length_m:.17g}",
-                # the current validated vic source still names this internal
-                # control a test scale. the public config uses a scientific
-                # name so users do not need to know the development variable.
-                "VIC_GW_TEST_KA_SCALE": f"{self.config.exchange_conductivity_scale:.17g}",
-                # experiment d showed that a separate fractional numerical
-                # limiter is unnecessary once only the physical liquid-water
-                # availability bound remains active.
-                "VIC_GW_MAX_DRAIN_FRACTION": "1.0",
-                "VIC_GW_REFERENCE_DEPTH": "base",
-            }
-        )
+        environment = exchange_environment(self.config)
+        environment["VIC_GW_HEAD_FILE"] = str(head_file)
         if not _is_whole_day(window.duration_days):
             environment["VIC_ALLOW_PARTIAL_DAY"] = "1"
 

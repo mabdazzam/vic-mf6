@@ -36,8 +36,10 @@ def config_as_dict(config: ApplicationConfig) -> dict[str, Any]:
             "max_solve_iterations": config.mf6.max_solve_iterations,
         },
         "vic": {
+            "backend": config.vic.backend,
+            "library": str(config.vic.library) if config.vic.library else None,
             "working_directory": str(config.vic.working_directory),
-            "executable": str(config.vic.executable),
+            "executable": str(config.vic.executable) if config.vic.executable else None,
             "global_file": str(config.vic.global_file),
             "domain_file": str(config.vic.domain_file),
             "parameters_file": str(config.vic.parameters_file),

@@ -26,6 +26,37 @@ def load_vic_exchange_fields(
             "the VIC exchange output stream could not be resolved"
         )
 
+    if config.vic.backend == "cesm":
+        import numpy as np
+        from netCDF4 import Dataset
+
+        index = 0
+        for path in sorted(config.vic.outputs_directory.glob(f"{prefix}.*.nc")):
+            with Dataset(path) as dataset:
+                exchange = dataset[config.vic.exchange_variable]
+                for record in range(exchange.shape[0]):
+                    field = np.ma.asarray(exchange[record], dtype=float).filled(np.nan)
+                    error = None
+                    if "OUT_WATER_ERROR" in dataset.variables:
+                        values = np.ma.abs(
+                            dataset["OUT_WATER_ERROR"][record]
+                        ).compressed()
+                        if values.size:
+                            error = float(values.max())
+                    yield {
+                        "index": index,
+                        "tag": f"window-{index:04d}",
+                        "field_mm": field,
+                        "water_error_max_mm": error,
+                        "files": (path,),
+                    }
+                    index += 1
+        if index != expected_windows:
+            raise PostprocessingError(
+                f"CESM history has {index} windows; expected {expected_windows}"
+            )
+        return
+
     for index in range(expected_windows):
         tag = f"window-{index:04d}"
         directory = config.vic.outputs_directory / tag

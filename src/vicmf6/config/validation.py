@@ -16,6 +16,21 @@ from .records import ApplicationConfig
 
 
 def _validate_cross_section_contract(config: ApplicationConfig) -> None:
+    if config.vic.backend not in {"image", "cesm"}:
+        raise ConfigurationError("vic.backend must be 'image' or 'cesm'")
+    if config.vic.backend == "cesm":
+        if config.vic.omp_threads != 1:
+            raise ConfigurationError(
+                "CESM requires vic.omp_threads: 1; use MPI for VIC parallelism"
+            )
+        if 86400 % config.vic_source.model_steps_per_day:
+            raise ConfigurationError(
+                "The native CESM clock requires an integer number of seconds per VIC step"
+            )
+        if len(config.vic.forcing_prefixes) != 1:
+            raise ConfigurationError("CESM requires one meteorological forcing stream")
+        if len(config.vic_source.output_streams) != 1:
+            raise ConfigurationError("CESM currently supports one VIC output stream")
     if config.coupling.scheme != "explicit":
         raise ConfigurationError(
             "coupling.scheme must be 'explicit' in version 0.1; iterative coupling is not exposed until general rollback/replay is verified"
@@ -69,18 +84,21 @@ def _validate_paths(config: ApplicationConfig) -> None:
     required_files = {
         "mf6.library": config.mf6.library,
         "mf6.namefile": config.mf6_source.namefile,
-        "vic.executable": config.vic.executable,
         "vic.global_file": config.vic.global_file,
         "vic.parameters": config.vic.parameters_file,
         "vic.domain": config.vic.domain_file,
         "coupling.exchange_table": config.coupling.exchange_table,
     }
+    if config.vic.backend == "cesm":
+        required_files["vic.library"] = config.vic.library
+    else:
+        required_files["vic.executable"] = config.vic.executable
     if config.coupling.surface_runoff_table is not None:
         required_files["coupling.surface_runoff_table"] = (
             config.coupling.surface_runoff_table
         )
     for field_name, path in required_files.items():
-        if not path.is_file():
+        if path is None or not path.is_file():
             raise ConfigurationError(f"{field_name} was not found: {path}")
 
     if config.vic.initial_state is not None and not config.vic.initial_state.is_file():
