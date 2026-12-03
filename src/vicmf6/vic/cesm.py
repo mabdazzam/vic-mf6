@@ -194,11 +194,12 @@ class VicCesmRuntime:
         self.children.Recv(values, source=0)
         if not np.isfinite(values).all():
             raise VicRuntimeError("CESM returned a nonfinite flux or water error")
+        exchange_mm, runoff_mm, water_error_mm = values
         return VicWindowResult(
-            exchange_grid_mm=values[0],
-            runoff_grid_mm=values[1],
+            exchange_grid_mm=exchange_mm,
+            runoff_grid_mm=runoff_mm,
             state_file=None,
-            maximum_water_error_mm=float(values[2].max()),
+            maximum_water_error_mm=float(water_error_mm.max()),
             spawn_seconds=time.perf_counter() - start,
             output_read_seconds=0.0,
         )
@@ -224,8 +225,23 @@ def _clock(timestamp):
     )
 
 
+def _load_bridge(path):
+    """Declare the C argument types before passing MPI handles and NumPy arrays."""
+    lib = ctypes.CDLL(path)
+    array = np.ctypeslib.ndpointer(dtype=np.float64, flags="C_CONTIGUOUS")
+    lib.bridge_initialize.argtypes = [ctypes.c_int] * 6
+    lib.bridge_advance.argtypes = [ctypes.c_int] * 4
+    lib.bridge_shape.argtypes = [np.ctypeslib.ndpointer(dtype=np.int32)]
+    for name in ("bridge_weather", "bridge_accumulate"):
+        getattr(lib, name).argtypes = [ctypes.c_int, array]
+        getattr(lib, name).restype = None
+    lib.bridge_begin_window.argtypes = [ctypes.c_int, array, ctypes.c_int]
+    lib.bridge_begin_window.restype = None
+    return lib
+
+
 def worker():
-    """One persistent VIC MPI group, spawned once by the existing controller."""
+    """Run VIC on this rank for each window sent by the controller."""
     from mpi4py import MPI
 
     comm = MPI.COMM_WORLD
@@ -234,26 +250,14 @@ def worker():
         library, start, step = comm.bcast(
             parent.recv(source=0) if comm.rank == 0 else None, root=0
         )
-        lib = ctypes.CDLL(library)
-        array = np.ctypeslib.ndpointer(dtype=np.float64, flags="C_CONTIGUOUS")
-        lib.bridge_initialize.argtypes = [ctypes.c_int] * 6
-        lib.bridge_advance.argtypes = [ctypes.c_int] * 4
-        lib.bridge_shape.argtypes = [np.ctypeslib.ndpointer(dtype=np.int32)]
-        for name in ("bridge_weather", "bridge_accumulate"):
-            getattr(lib, name).argtypes = [ctypes.c_int, array]
-            getattr(lib, name).restype = None
-        lib.bridge_begin_window.argtypes = [ctypes.c_int, array, ctypes.c_int]
-        lib.bridge_begin_window.restype = None
-        if (
-            lib.bridge_initialize(
-                comm.py2f(), *_clock(start), int(step.total_seconds())
-            )
-            != 0
-        ):
+        vic = _load_bridge(library)
+        step_seconds = int(step.total_seconds())
+        status = vic.bridge_initialize(comm.py2f(), *_clock(start), step_seconds)
+        if status != 0:
             raise VicRuntimeError("CESM initialization failed")
         shape = np.empty(2, dtype=np.int32)
         if comm.rank == 0:
-            lib.bridge_shape(shape)
+            vic.bridge_shape(shape)
             parent.send(tuple(map(int, shape)), dest=0)
         comm.Bcast(shape, root=0)
         n = int(np.prod(shape))
@@ -271,23 +275,29 @@ def worker():
             )
             if command is None:
                 break
-            start, steps = command
-            # MF6 supplies the head at the start of the window. VIC keeps that
-            # head fixed while soil moisture and exchange evolve at each step.
+            window_start, steps = command
+
+            # Soil moisture changes at each VIC step. The groundwater head stays
+            # fixed until MF6 finishes this window.
             receive_grid(heads)
-            lib.bridge_begin_window(n, heads, steps)
+            vic.bridge_begin_window(n, heads, steps)
             total = np.zeros((3, n))
-            for i in range(steps):
+
+            for step_number in range(1, steps + 1):
                 receive_grid(weather)
-                lib.bridge_weather(n, weather)
-                if lib.bridge_advance(*_clock(start + (i + 1) * step)) != 0:
+                vic.bridge_weather(n, weather)
+                step_end = window_start + step_number * step
+                if vic.bridge_advance(*_clock(step_end)) != 0:
                     raise VicRuntimeError("CESM advance failed")
-                lib.bridge_accumulate(n, total)
+                vic.bridge_accumulate(n, total)
+
+            # Each cell belongs to one rank. Summing the local grids assembles
+            # the full exchange field in VIC grid order.
             merged = np.empty_like(total) if comm.rank == 0 else None
             comm.Reduce(total, merged, op=MPI.SUM, root=0)
             if comm.rank == 0:
                 parent.Send(merged, dest=0)
-        if lib.bridge_finalize() != 0:
+        if vic.bridge_finalize() != 0:
             raise VicRuntimeError("CESM finalization failed")
         parent.Disconnect()
     except BaseException:
