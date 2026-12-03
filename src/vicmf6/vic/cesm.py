@@ -1,7 +1,10 @@
-"""Keep VIC's CESM driver alive across coupling windows.
+"""Run VIC alongside MF6 using the CESM driver.
 
-The controller sends heads and weather for each VIC step. VIC ranks advance their local
-cells and return exchange, runoff and water error through MPI arrays.
+VicCesmRuntime runs on the controller. It sends groundwater heads once per
+exchange window and weather once per VIC step. Each worker keeps VIC in memory
+so the next window starts with the soil moisture and snow left by the last one.
+The C bridge reads and writes VIC's native fields. Python schedules the steps
+and returns the window totals to the coupler.
 """
 
 from __future__ import annotations
@@ -66,6 +69,8 @@ class VicCesmRuntime:
             replacements["CONSTANTS"] = (
                 self.config.working_directory / self.entries["CONSTANTS"][0]
             ).resolve()
+        # The CESM clock and forcing arrays supply these settings at runtime.
+        # Keep the soil, vegetation and output choices from the study template.
         omitted = {
             "MODEL_STEPS_PER_DAY",
             "SNOW_STEPS_PER_DAY",
@@ -138,6 +143,7 @@ class VicCesmRuntime:
     def prepare_window(self, window, mapped_head_m, *, previous_state):
         if self.children is None:
             self._start(window)
+        # Unmapped cells stay NaN so a missing head cannot become a zero-head boundary.
         heads = np.full(self.shape, np.nan)
         heads[self.exchange_table.vic_rows(), self.exchange_table.vic_cols()] = (
             self.exchange_table.transform_head_for_vic(
@@ -155,6 +161,8 @@ class VicCesmRuntime:
             self.forcing = Dataset(
                 f"{self.config.forcing_prefixes[0]}{timestamp.year:04d}.nc"
             )
+            # Rain is a depth accumulated over one record. Skipping records to
+            # fit a longer VIC step would silently discard part of that rain.
             time_axis = self.forcing["time"]
             offsets = date2num(
                 [timestamp, timestamp + self.step],
@@ -186,6 +194,8 @@ class VicCesmRuntime:
         window, heads = prepared
         start = time.perf_counter()
         steps = vic_record_count(self.steps_per_day, window.duration_days)
+        # Forcing is timestamped at the start of each step. The worker advances
+        # VIC to its end before reading that step's exchange.
         self.children.send((window.start, steps), dest=0)
         self.children.Send(heads, dest=0)
         for i in range(steps):
@@ -255,6 +265,7 @@ def worker():
         status = vic.bridge_initialize(comm.py2f(), *_clock(start), step_seconds)
         if status != 0:
             raise VicRuntimeError("CESM initialization failed")
+        # VIC stores the full domain dimensions on its root rank.
         shape = np.empty(2, dtype=np.int32)
         if comm.rank == 0:
             vic.bridge_shape(shape)

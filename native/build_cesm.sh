@@ -1,4 +1,6 @@
 #!/bin/sh
+# Build the shared library that each VIC worker loads at startup.
+# Compile the bridge and driver against the same VIC headers so their structs agree.
 set -eu
 
 source_dir=${1:?Usage: sh native/build_cesm.sh VIC_SOURCE OUTPUT_LIBRARY}

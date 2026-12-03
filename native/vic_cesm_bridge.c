@@ -1,4 +1,9 @@
-/* Array access to VIC's existing CESM driver. Scheduling belongs to Python. */
+/* Run VIC's CESM driver from the Python coupling loop in cesm.py.
+ *
+ * Python passes the clock and NumPy grids. This file includes VIC's own headers
+ * so the compiler handles the layout of its soil, forcing and output structs.
+ * VIC owns those structs and keeps its model state between calls.
+ */
 #include <vic_driver_cesm.h>
 
 extern domain_struct global_domain, local_domain;
@@ -22,6 +27,7 @@ static void set_clock(int year, int month, int day, int seconds) {
 
 int bridge_initialize(int communicator, int year, int month, int day, int seconds,
                       int timestep) {
+    /* mpi4py passes the VIC worker communicator as a Fortran handle. */
     MPI_Fint comm = communicator;
     set_clock(year, month, day, seconds);
     clock_state.timestep = timestep;
@@ -44,7 +50,9 @@ void bridge_shape(int *shape) {
 }
 
 void bridge_begin_window(int n, const double *heads, int steps) {
+    /* Close the history record at this window boundary, even for a short final window. */
     set_alarm(&dmy_current, FREQ_NSTEPS, &steps, &output_streams[0].agg_alarm);
+    /* i indexes this rank's soil cells. io_idx locates each one on the full head grid. */
     for (size_t i = 0; i < local_domain.ncells_active; i++) {
         size_t j = local_domain.locations[i].io_idx;
         if (j >= (size_t)n || !isfinite(heads[j])) {
@@ -58,6 +66,8 @@ void bridge_begin_window(int n, const double *heads, int steps) {
 void bridge_weather(int n, const double *weather) {
     for (size_t i = 0; i < local_domain.ncells_active; i++) {
         size_t j = local_domain.locations[i].io_idx;
+        /* Each of the seven forcing fields occupies one grid of n values.
+         * Their order comes from WEATHER_FIELDS in cesm.py. */
         for (int k = 0; k < 7; k++) {
             if (!isfinite(weather[k * n + j])) {
                 log_err("Nonfinite weather input.");
@@ -88,7 +98,9 @@ int bridge_advance(int year, int month, int day, int seconds) {
     return vic_cesm_run(&clock_state);
 }
 
-/* Sum exchange and runoff over the window and retain the largest timestep error. */
+/* Exchange and runoff are depths per step. Add them over the window;
+ * positive exchange recharges groundwater and negative exchange supplies the soil.
+ * Keep the largest absolute balance error so opposite errors cannot cancel. */
 void bridge_accumulate(int n, double *total) {
     double *peak_error = total + 2 * (size_t)n;
     for (size_t i = 0; i < local_domain.ncells_active; i++) {
@@ -105,6 +117,7 @@ void bridge_accumulate(int n, double *total) {
 
 int bridge_finalize(void) {
     char filename[MAXSTRING];
+    /* Save the final state while VIC still owns the soil, snow and energy arrays. */
     vic_store(&dmy_current, filename);
     return vic_cesm_final(&clock_state);
 }
