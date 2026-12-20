@@ -123,12 +123,7 @@ class VicCesmRuntime:
             PYTHONPATH=str(Path(__file__).resolve().parents[2]),
         )
         # Groundwater heads arrive from the controller for each window.
-        args = [
-            "-u",
-            "VIC_GW_HEAD_FILE",
-            "-u",
-            "VIC_GW_HEAD_OFFSET_M",
-        ]
+        args = ["-u", "VIC_GW_HEAD_OFFSET_M"]
         args += [f"{key}={value}" for key, value in environment.items()]
         args += [sys.executable, "-c", "from vicmf6.vic.cesm import worker; worker()"]
         info = MPI.Info.Create()

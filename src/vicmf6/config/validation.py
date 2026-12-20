@@ -66,7 +66,6 @@ def _validate_cross_section_contract(config: ApplicationConfig) -> None:
 
     reserved_vic_environment = {
         "VIC_GW_FORMULATION",
-        "VIC_GW_HEAD_FILE",
         "VIC_GW_EXCHANGE_LENGTH_M",
         "VIC_GW_TEST_KA_SCALE",
         "VIC_GW_MAX_DRAIN_FRACTION",
