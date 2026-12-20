@@ -35,12 +35,46 @@ from .validation import (
     _optional_path,
     _positive_float,
     _positive_int,
+    _reject_unknown_keys,
     _require_mapping,
     _required,
+    _switch,
     _text,
     _validate_cross_section_contract,
     _validate_paths,
 )
+
+# Keys read from each section; anything else is rejected so that a misspelled
+# option cannot silently fall back to its default.
+_KNOWN_KEYS: dict[str | None, set[str]] = {
+    None: {"run", "mf6", "vic", "coupling", "diagnostics"},
+    "run": {"directory"},
+    "mf6": {"namefile", "library", "max_solve_iterations"},
+    "vic": {
+        "global_file",
+        "library",
+        "mpi_processes",
+        "environment",
+    },
+    "coupling": {
+        "exchange_table",
+        "interval_days",
+        "surface_runoff_table",
+        "scheme",
+        "require_full_vic_coverage",
+        "coverage_relative_tolerance",
+        "conservation_absolute_tolerance_m3",
+        "conservation_relative_tolerance",
+        "api_absolute_tolerance_m3_per_day",
+        "upward_supply",
+        "exchange_length_m",
+        "exchange_conductivity_scale",
+        "head_transform",
+        "saturated_soil_return",
+        "exchange_bounds",
+    },
+    "diagnostics": {"verbosity", "write_rank_logs"},
+}
 
 
 def load_config(path: str | Path, *, check_paths: bool = True) -> ApplicationConfig:
@@ -62,6 +96,10 @@ def load_config(path: str | Path, *, check_paths: bool = True) -> ApplicationCon
         ) from exc
     if not isinstance(raw, dict):
         raise ConfigurationError("top-level configuration must be a mapping")
+    _reject_unknown_keys(raw, _KNOWN_KEYS[None], "configuration")
+    for section, allowed in _KNOWN_KEYS.items():
+        if section is not None and isinstance(raw.get(section), dict):
+            _reject_unknown_keys(raw[section], allowed, section)
 
     config_dir = source_path.parent
     run_raw = raw.get("run", {}) or {}
@@ -165,14 +203,14 @@ def load_config(path: str | Path, *, check_paths: bool = True) -> ApplicationCon
         ).lower(),
         initial_state=vic_source.initial_state,
         environment=_environment(vic_raw.get("environment", {})),
-        saturated_soil_return=_text(
+        saturated_soil_return=_switch(
             coupling_raw.get("saturated_soil_return", "off"),
             "coupling.saturated_soil_return",
-        ).lower(),
-        exchange_bounds=_text(
+        ),
+        exchange_bounds=_switch(
             coupling_raw.get("exchange_bounds", "off"),
             "coupling.exchange_bounds",
-        ).lower(),
+        ),
     )
 
     diagnostics = DiagnosticsConfig(

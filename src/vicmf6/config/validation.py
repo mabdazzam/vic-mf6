@@ -178,6 +178,8 @@ def _nonnegative_float(raw: Any, field_name: str) -> float:
 
 
 def _float(raw: Any, field_name: str) -> float:
+    if isinstance(raw, bool):
+        raise ConfigurationError(f"{field_name} must be numeric")
     try:
         value = float(raw)
     except (TypeError, ValueError) as exc:
@@ -185,6 +187,19 @@ def _float(raw: Any, field_name: str) -> float:
     if not math.isfinite(value):
         raise ConfigurationError(f"{field_name} must be finite")
     return value
+
+
+def _switch(raw: Any, field_name: str) -> str:
+    """Read an off/on-style option; YAML parses an unquoted off as false."""
+    if raw is False:
+        return "off"
+    return _text(raw, field_name).lower()
+
+
+def _reject_unknown_keys(raw: dict[str, Any], allowed: set[str], section: str) -> None:
+    unknown = sorted(str(key) for key in set(raw) - allowed)
+    if unknown:
+        raise ConfigurationError(f"{section} has unknown keys: " + ", ".join(unknown))
 
 
 def _bool(raw: Any, field_name: str) -> bool:

@@ -138,6 +138,47 @@ def test_invalid_settings_fail_before_launch(
         load_config(minimal_config_path)
 
 
+@pytest.mark.parametrize(
+    "section, field, value",
+    [
+        ("coupling", "exchange_bound", "physical"),
+        ("coupling", "upward_suply", {"fraction": 0.5}),
+        ("vic", "saturated_soil_return", "surface"),
+    ],
+)
+def test_misspelled_or_misplaced_options_are_rejected(
+    minimal_config_path, section, field, value
+):
+    raw = yaml.safe_load(minimal_config_path.read_text())
+    raw[section][field] = value
+    minimal_config_path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(ConfigurationError, match=rf"{section} has unknown keys: {field}"):
+        load_config(minimal_config_path)
+
+
+def test_exchange_limits_are_read_and_recorded(minimal_config_path):
+    from vicmf6.config.provenance import config_as_dict
+
+    raw = yaml.safe_load(minimal_config_path.read_text())
+    raw["coupling"]["exchange_bounds"] = "physical"
+    raw["coupling"]["upward_supply"] = {"fraction": 0.5, "dry_thickness_m": 1.0e-4}
+    # an unquoted YAML off is parsed as false
+    raw["coupling"]["saturated_soil_return"] = False
+    minimal_config_path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    config = load_config(minimal_config_path)
+    assert config.vic.saturated_soil_return == "off"
+    recorded = config_as_dict(config)["coupling"]
+    assert recorded["exchange_bounds"] == "physical"
+    assert recorded["saturated_soil_return"] == "off"
+    assert recorded["upward_supply_fraction"] == 0.5
+    assert recorded["upward_supply_dry_thickness_m"] == 1.0e-4
+
+    raw["coupling"]["upward_supply"] = {"fraction": True}
+    minimal_config_path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(ConfigurationError, match="fraction must be numeric"):
+        load_config(minimal_config_path)
+
+
 def test_fresh_output_directories_preserve_prepared_model_inputs(minimal_config_path):
     config = load_config(minimal_config_path)
     config.run_directory.mkdir()
