@@ -65,11 +65,20 @@ coupling:
   conservation_absolute_tolerance_m3: 1.0e-5
   conservation_relative_tolerance: 1.0e-11
   api_absolute_tolerance_m3_per_day: 1.0e-5
+  # Optional exchange limits; all are off when omitted.
+  exchange_bounds: physical
+  saturated_soil_return: surface
+  upward_supply:
+    fraction: 0.5
+    dry_thickness_m: 1.0e-4
 
 diagnostics:
   verbosity: info
   write_rank_logs: true
 ```
+
+Unknown keys in any section are rejected, so a misspelled option cannot fall
+back to its default.
 
 Model dates, VIC cell metadata, GWF model names, MODFLOW 6 time steps, and API
 package information are discovered from the model input files. They are not
@@ -90,6 +99,23 @@ cell must sum to one. The runtime checks source and mapped volume independently,
 then reads converged SFR `SIMRUNOFF` at every native substep to verify actual
 application. An inactive reach that drops supplied runoff fails this check.
 Unmapped SFR reaches receive zero runoff for the window.
+
+### Exchange limits
+
+Three optional settings limit the soil–groundwater exchange computed by VIC.
+They are off by default, which leaves only the head-difference law. Set all
+three to use the complete exchange described in the paper.
+
+| Key | Values | Effect |
+| --- | --- | --- |
+| `exchange_bounds` | `off` (default), `physical` | Limits drainage to flow under a unit hydraulic gradient and return to steady capillary rise from the water-table depth. The return limit applies while the water table is below the soil base. |
+| `saturated_soil_return` | `off` (default), `surface` | Limits return to the unfilled pore space of the soil column; when the head is above the land surface, the excess leaves as surface runoff. |
+| `upward_supply.fraction` | 0 to 1; omitted means no limit | Limits the water returned to VIC in one coupling interval to this fraction of the drainable storage of the coupled MODFLOW cells beneath each land cell. |
+| `upward_supply.dry_thickness_m` | ≥ 0, default `1.0e-4` | Saturated thickness treated as empty when computing drainable storage. |
+
+The controller averages the heads of the uppermost groundwater cells chosen for
+each land cell. Use MODFLOW 6's Newton formulation (`NEWTON` in the GWF name
+file) so that these cells stay active if they dry.
 
 ## Thread settings
 

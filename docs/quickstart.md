@@ -114,7 +114,8 @@ Set `mf6.namefile`, `mf6.library`, `vic.global_file`, `vic.library`, and `coupli
 paths.
 Set `run.directory` to a fresh output location. Choose the coupling interval,
 exchange length, conductivity scale, and head transform for your case; the
-Stehekin values are example settings. See the [configuration reference](runtime-and-configuration.md).
+Stehekin values are example settings. See the [configuration reference](runtime-and-configuration.md),
+including its exchange-limit settings.
 
 Inspect, validate, and run **one VIC model plus one MF6 GWF model**:
 

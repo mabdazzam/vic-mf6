@@ -6,6 +6,11 @@
   simulation. The spawned image-driver backend, its restart files and the MPI
   disconnect shim were removed. `vic.omp_threads` was removed; VIC workers run
   one thread each.
+- Added optional exchange limits: `exchange_bounds: physical`,
+  `saturated_soil_return: surface` and `upward_supply` (fraction and dry
+  thickness). All are off by default.
+- The configuration now rejects unknown keys and boolean numbers, and run
+  provenance records the exchange-limit settings.
 
 - Stream saved heads, VIC windows, and API rates; keep large intermediate tables
   on disk and align lateral cell budgets without repeatedly scanning the history.
