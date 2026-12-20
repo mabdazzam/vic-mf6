@@ -50,7 +50,8 @@ void bridge_shape(int *shape) {
     shape[1] = (int)global_domain.n_nx;
 }
 
-void bridge_begin_window(int n, const double *heads, int steps) {
+void bridge_begin_window(int n, const double *heads, const double *upward_limit,
+                         int steps) {
     /* Close the history record at this window boundary, even for a short final window. */
     set_alarm(&dmy_current, FREQ_NSTEPS, &steps, &output_streams[0].agg_alarm);
     /* i indexes this rank's soil cells. io_idx locates each one on the full head grid. */
@@ -61,6 +62,13 @@ void bridge_begin_window(int n, const double *heads, int steps) {
         }
         soil_con[i].gw_head_offset_m = heads[j];
         soil_con[i].gw_head_offset_valid = true;
+        /* Groundwater supply bound in mm/day for this window; +inf means none. */
+        if (isnan(upward_limit[j]) || upward_limit[j] < 0.) {
+            log_err("Groundwater upward limits must be nonnegative or +inf.");
+        }
+        soil_con[i].gw_upward_limit_valid = isfinite(upward_limit[j]);
+        soil_con[i].gw_upward_limit_mm_day =
+            isfinite(upward_limit[j]) ? upward_limit[j] : 0.;
     }
 }
 

@@ -134,6 +134,7 @@ def load_config(path: str | Path, *, check_paths: bool = True) -> ApplicationCon
             coupling_raw.get("api_absolute_tolerance_m3_per_day", 1.0e-6),
             "coupling.api_absolute_tolerance_m3_per_day",
         ),
+        **_upward_supply(coupling_raw.get("upward_supply")),
     )
 
     vic = VicConfig(
@@ -164,6 +165,14 @@ def load_config(path: str | Path, *, check_paths: bool = True) -> ApplicationCon
         ).lower(),
         initial_state=vic_source.initial_state,
         environment=_environment(vic_raw.get("environment", {})),
+        saturated_soil_return=_text(
+            coupling_raw.get("saturated_soil_return", "off"),
+            "coupling.saturated_soil_return",
+        ).lower(),
+        exchange_bounds=_text(
+            coupling_raw.get("exchange_bounds", "off"),
+            "coupling.exchange_bounds",
+        ).lower(),
     )
 
     diagnostics = DiagnosticsConfig(
@@ -190,3 +199,34 @@ def load_config(path: str | Path, *, check_paths: bool = True) -> ApplicationCon
         _validate_paths(config)
     return config
 
+
+def _upward_supply(raw) -> dict[str, float | None]:
+    """Read the optional groundwater supply bound.
+
+    upward_supply:
+      fraction: 0.5          # share of drainable storage VIC may take per window;
+                             # 0 stops upward supply (downward exchange continues)
+      dry_thickness_m: 1e-4  # saturated thickness treated as empty
+    """
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ConfigurationError("coupling.upward_supply must be a mapping")
+    unknown = sorted(set(raw) - {"fraction", "dry_thickness_m"})
+    if unknown:
+        raise ConfigurationError(
+            "coupling.upward_supply has unknown keys: " + ", ".join(unknown)
+        )
+    fraction = _nonnegative_float(
+        _required(raw, "fraction", "coupling.upward_supply"),
+        "coupling.upward_supply.fraction",
+    )
+    if fraction > 1.0:
+        raise ConfigurationError("coupling.upward_supply.fraction must be at most 1")
+    return {
+        "upward_supply_fraction": fraction,
+        "upward_supply_dry_thickness_m": _nonnegative_float(
+            raw.get("dry_thickness_m", 1.0e-4),
+            "coupling.upward_supply.dry_thickness_m",
+        ),
+    }

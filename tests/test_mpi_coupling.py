@@ -22,7 +22,8 @@ pytestmark = [
 
 
 @pytest.mark.parametrize(
-    "scenario", ["complete-topology", "partial-topology", "worker-failure"]
+    "scenario",
+    ["complete-topology", "partial-topology", "upward-supply", "worker-failure"],
 )
 def test_explicit_scheme_on_two_groundwater_workers(scenario, tmp_path):
     launcher = shutil.which("mpiexec")

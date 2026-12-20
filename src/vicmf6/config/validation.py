@@ -42,6 +42,14 @@ def _validate_cross_section_contract(config: ApplicationConfig) -> None:
             "'pressure_head_from_interface_elevation', or "
             "'pressure_head_from_mf6_interface_elevation'"
         )
+    if config.vic.saturated_soil_return not in {"off", "surface"}:
+        raise ConfigurationError(
+            "coupling.saturated_soil_return must be 'off' or 'surface'"
+        )
+    if config.vic.exchange_bounds not in {"off", "physical"}:
+        raise ConfigurationError(
+            "coupling.exchange_bounds must be 'off' or 'physical'"
+        )
     if config.diagnostics.verbosity not in {"debug", "info", "warning", "error"}:
         raise ConfigurationError(
             "diagnostics.verbosity must be debug, info, warning, or error"
@@ -63,6 +71,8 @@ def _validate_cross_section_contract(config: ApplicationConfig) -> None:
         "VIC_GW_TEST_KA_SCALE",
         "VIC_GW_MAX_DRAIN_FRACTION",
         "VIC_GW_REFERENCE_DEPTH",
+        "VIC_GW_SATURATED_RETURN",
+        "VIC_GW_EXCHANGE_BOUNDS",
         "VIC_ALLOW_PARTIAL_DAY",
     }
     conflicts = sorted(reserved_vic_environment.intersection(config.vic.environment))

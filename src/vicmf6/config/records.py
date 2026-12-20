@@ -70,6 +70,13 @@ class VicConfig:
     mpi_processes: int = 1
     initial_state: Path | None = None
     environment: dict[str, str] = field(default_factory=dict)
+    # "off" keeps VIC's original handling of a full soil column; "surface"
+    # passes groundwater through full soil only when head is above land.
+    saturated_soil_return: str = "off"
+    # "off" keeps the unbounded head-difference law; "physical" caps upward
+    # exchange at steady capillary rise and downward exchange at
+    # unit-gradient drainage of the bottom soil layer.
+    exchange_bounds: str = "off"
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +95,11 @@ class CouplingConfig:
     conservation_absolute_tolerance_m3: float = 1.0e-6
     conservation_relative_tolerance: float = 1.0e-12
     api_absolute_tolerance_m3_per_day: float = 1.0e-6
+    # Optional bound on groundwater supplied to VIC in one window: this
+    # fraction of the drainable storage above the dry thickness of each
+    # coupled MF6 cell. None leaves groundwater supply unbounded.
+    upward_supply_fraction: float | None = None
+    upward_supply_dry_thickness_m: float = 1.0e-4
 
 
 @dataclass(frozen=True, slots=True)

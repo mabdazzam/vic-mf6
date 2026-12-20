@@ -15,6 +15,7 @@ from .stages import (
     advance_groundwater_and_check_application,
     map_exchange_and_check_conservation,
     map_groundwater_heads_to_vic,
+    map_upward_supply_to_vic,
     run_vic_and_broadcast_exchange,
 )
 
@@ -43,7 +44,10 @@ def run_coupling(config: ApplicationConfig, *, logger: Logger) -> int:
         # The first window uses the initial MF6 heads. Later windows use the
         # heads from the preceding groundwater solve.
         mapped_head = map_groundwater_heads_to_vic(session, timings)
-        surface = run_vic_and_broadcast_exchange(session, window, mapped_head, timings)
+        upward_limit = map_upward_supply_to_vic(session, window, timings)
+        surface = run_vic_and_broadcast_exchange(
+            session, window, mapped_head, timings, upward_limit
+        )
 
         # VIC reports a depth over each land cell. Use the overlap areas to
         # distribute that water volume among the groundwater cells.

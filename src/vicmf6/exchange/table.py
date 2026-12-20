@@ -267,6 +267,28 @@ class ExchangeTable:
         denominator = self.head_overlap_area_for_model(model)
         return HeadContribution(head_area_sum_m3=numerator, area_sum_m2=denominator)
 
+    def minimum_by_vic_cell_for_model(
+        self, model_name: str, value_by_node: np.ndarray
+    ) -> np.ndarray:
+        """Return, for each VIC cell, the smallest value among its overlapped nodes.
+
+        VIC cells without overlaps in this model receive +inf, the neutral
+        value for an MPI MIN reduction across workers.
+        """
+        model = self._canonical_model_name(model_name)
+        mask = self._model_overlap_indices[model]
+        values = np.asarray(value_by_node, dtype=np.float64).reshape(-1)
+        nodes = self._overlap_mf6_node_zero[mask]
+        if nodes.max(initial=-1) >= values.size:
+            raise ExchangeTableError(
+                f"value vector for {model_name} has {values.size} nodes but exchange table references node {int(nodes.max()) + 1}"
+            )
+        selected = values[nodes]
+        _require_finite(selected, f"MF6 values for {model_name}")
+        result = np.full(self.vic_cell_count, np.inf)
+        np.minimum.at(result, self._overlap_vic_position[mask], selected)
+        return result
+
     def head_overlap_area_for_model(self, model_name: str) -> np.ndarray:
         """Return the static denominator for one worker's reverse head map.
 

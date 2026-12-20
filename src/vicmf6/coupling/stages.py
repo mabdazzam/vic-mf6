@@ -45,11 +45,45 @@ def map_groundwater_heads_to_vic(
     return table.finish_head_mapping(numerator, session.head_overlap_area_m2)
 
 
+def map_upward_supply_to_vic(
+    session: CouplingSession, window: CouplingWindow, timings: WindowTimings
+) -> np.ndarray | None:
+    """Bound groundwater supply to each VIC cell for this window (mm/day).
+
+    Each MF6 cell may give up a fixed fraction of its drainable storage,
+    computed from the same start-of-window heads that VIC receives. VIC water
+    is spread over its overlaps by area, so a VIC cell takes the smallest
+    allowance among the MF6 cells it overlaps. No MF6 cell can then supply
+    more than its own allowance. Returns None when the bound is disabled.
+    """
+    coupling = session.config.coupling
+    if coupling.upward_supply_fraction is None:
+        return None
+    start = time.perf_counter()
+    table = session.exchange_table
+    if session.mf6 is not None:
+        depth = session.mf6.drainable_depth_m(
+            coupling.upward_supply_fraction, coupling.upward_supply_dry_thickness_m
+        )
+        local = table.minimum_by_vic_cell_for_model(session.mf6.model_name, depth)
+    else:
+        local = np.full(table.vic_cell_count, np.inf)
+    timings.mapping_seconds += time.perf_counter() - start
+    minimum = session.parallel.reduce_array(local, session.parallel.mpi.MIN)
+    if not session.parallel.is_controller:
+        return None
+    assert minimum is not None
+    if not np.all(np.isfinite(minimum)):
+        raise RuntimeError("a VIC cell has no groundwater supply allowance")
+    return minimum * 1000.0 / window.duration_days
+
+
 def run_vic_and_broadcast_exchange(
     session: CouplingSession,
     window: CouplingWindow,
     mapped_head_m: np.ndarray | None,
     timings: WindowTimings,
+    upward_limit_mm_day: np.ndarray | None = None,
 ) -> SurfaceExchange:
     """Run one VIC window and distribute its integrated depth in mm."""
     depth = np.empty(session.exchange_table.vic_cell_count, dtype=np.float64)
@@ -65,6 +99,7 @@ def run_vic_and_broadcast_exchange(
         prepared = session.vic.prepare_window(
             window,
             mapped_head_m,
+            upward_limit_mm_day,
         )
         timings.vic_prepare_seconds = time.perf_counter() - start
         result = session.vic.run_window(prepared)

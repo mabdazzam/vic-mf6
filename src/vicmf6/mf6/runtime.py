@@ -52,6 +52,7 @@ class Mf6Runtime:
         self.time_steps = TdisSchedule(config.time_step_boundaries_days)
         self._node_count: int | None = None
         self._active_user_indices: np.ndarray | None = None
+        self._storage_geometry: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
 
     def initialize(
         self, mpi_comm_handle: int, *, mpi_comm_size: int | None = None
@@ -135,6 +136,43 @@ class Mf6Runtime:
         user_heads = np.full(self.node_count, np.nan)
         user_heads[self._active_user_indices] = head
         return user_heads
+
+    def drainable_depth_m(self, fraction: float, dry_thickness_m: float) -> np.ndarray:
+        """Return the water depth each cell may release upward in one window.
+
+        depth = fraction * Sy * max(min(head, top) - bottom - dry_thickness, 0)
+
+        Heads come from the end of the previous window, like the heads sent to
+        VIC. Values are indexed by user node; inactive nodes are NaN.
+        """
+        top, bottom, specific_yield = self._read_storage_geometry()
+        head = self.current_head()
+        saturated = np.minimum(head, top) - bottom - dry_thickness_m
+        return fraction * specific_yield * np.maximum(saturated, 0.0)
+
+    def _read_storage_geometry(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Read cell top, bottom and specific yield once; they do not change."""
+        if self._storage_geometry is None:
+            xmi = self._require_xmi()
+
+            def read(name, package):
+                address = resolve_variable_address(xmi, name, self.model_name, package)
+                values = np.asarray(xmi.get_value_ptr(address), dtype=np.float64)
+                return values.reshape(-1).copy()
+
+            arrays = [read("TOP", "DIS"), read("BOT", "DIS"), read("SY", "STO")]
+            active = self._active_user_indices
+            if active is None or any(a.size != active.size for a in arrays):
+                raise Mf6RuntimeError(
+                    f"TOP, BOT and STO/SY of {self.model_name} do not match its active nodes"
+                )
+            user = []
+            for values in arrays:
+                full = np.full(self.node_count, np.nan)
+                full[active] = values
+                user.append(full)
+            self._storage_geometry = tuple(user)
+        return self._storage_geometry
 
     def current_time_days(self) -> float:
         return float(self._require_xmi().get_current_time())

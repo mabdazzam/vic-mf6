@@ -25,6 +25,8 @@ rank = world.Get_rank()
 scenario, output_path = sys.argv[1], Path(sys.argv[2])
 initial_heads = np.array([-10.0, -20.0, -30.0, -40.0])
 node_volumes = np.array([0.014, -0.024, 0.040, 0.025])
+# Drainable depth (m) by node: model A nodes 1-2, then model B nodes 1-2.
+node_allowances = np.array([0.03, 0.01, 0.02, 0.05])
 
 
 class GroundwaterModel:
@@ -42,6 +44,11 @@ class GroundwaterModel:
 
     def current_head(self):
         return self.head.copy()
+
+    def drainable_depth_m(self, fraction, dry_thickness_m):
+        assert scenario == "upward-supply"
+        assert fraction == 0.5 and dry_thickness_m == 1.0e-4
+        return node_allowances[2 * (rank - 1) : 2 * rank].copy()
 
     def advance_to(self, target, volumes, **kwargs):
         if scenario == "worker-failure" and rank == 1:
@@ -74,7 +81,15 @@ class SurfaceModel:
     def finalize(self):
         (output_path / "finalized-vic").touch()
 
-    def prepare_window(self, window, head):
+    def prepare_window(self, window, head, upward_limit=None):
+        if scenario == "upward-supply":
+            # Each VIC cell takes the smallest allowance among the nodes it
+            # overlaps, across both workers: V0 {A1, B1}, V1 {B1, A2}, V2 {B2}.
+            np.testing.assert_allclose(
+                upward_limit, [20.0, 10.0, 50.0], rtol=0, atol=1e-12
+            )
+        else:
+            assert upward_limit is None
         expected_heads = initial_heads + window.index * node_volumes
         expected = [
             (2 * expected_heads[0] + 8 * expected_heads[2]) / 10,
@@ -177,6 +192,8 @@ def main():
             conservation_absolute_tolerance_m3=1e-12,
             conservation_relative_tolerance=1e-12,
             api_absolute_tolerance_m3_per_day=1e-6,
+            upward_supply_fraction=0.5 if scenario == "upward-supply" else None,
+            upward_supply_dry_thickness_m=1.0e-4,
         ),
     )
     session.Mf6Runtime = GroundwaterModel

@@ -35,6 +35,8 @@ def exchange_environment(config) -> dict[str, str]:
         "VIC_GW_EXCHANGE_LENGTH_M": f"{config.exchange_length_m:.17g}",
         "VIC_GW_TEST_KA_SCALE": f"{config.exchange_conductivity_scale:.17g}",
         "VIC_GW_MAX_DRAIN_FRACTION": "1.0",
+        "VIC_GW_SATURATED_RETURN": config.saturated_soil_return,
+        "VIC_GW_EXCHANGE_BOUNDS": config.exchange_bounds,
     }
 
 
@@ -148,7 +150,7 @@ class VicCesmRuntime:
             self.shape,
         )
 
-    def prepare_window(self, window, mapped_head_m):
+    def prepare_window(self, window, mapped_head_m, upward_limit_mm_day=None):
         if self.children is None:
             self._start(window)
         rows = self.exchange_table.vic_rows()
@@ -158,7 +160,11 @@ class VicCesmRuntime:
         heads[rows, cols] = self.exchange_table.transform_head_for_vic(
             mapped_head_m, self.config.head_transform
         )
-        return window, heads
+        # +inf means groundwater supply to that cell is not bounded.
+        limits = np.full(self.shape, np.inf)
+        if upward_limit_mm_day is not None:
+            limits[rows, cols] = upward_limit_mm_day
+        return window, heads, limits
 
     def _weather(self, timestamp):
         from netCDF4 import Dataset, date2index, date2num
@@ -199,13 +205,14 @@ class VicCesmRuntime:
         return values
 
     def run_window(self, prepared):
-        window, heads = prepared
+        window, heads, limits = prepared
         start = time.perf_counter()
         steps = vic_record_count(self.steps_per_day, window.duration_days)
         # Forcing is timestamped at the start of each step. The worker advances
         # VIC to its end before reading that step's exchange.
         self.children.send((window.start, steps), dest=0)
         self.children.Send(heads, dest=0)
+        self.children.Send(limits, dest=0)
         for i in range(steps):
             self.children.Send(self._weather(window.start + i * self.step), dest=0)
         values = np.empty((3, *self.shape))
@@ -251,7 +258,7 @@ def _load_bridge(path):
     for name in ("bridge_weather", "bridge_accumulate"):
         getattr(lib, name).argtypes = [ctypes.c_int, array]
         getattr(lib, name).restype = None
-    lib.bridge_begin_window.argtypes = [ctypes.c_int, array, ctypes.c_int]
+    lib.bridge_begin_window.argtypes = [ctypes.c_int, array, array, ctypes.c_int]
     lib.bridge_begin_window.restype = None
     return lib
 
@@ -279,6 +286,7 @@ def worker():
         comm.Bcast(shape, root=0)
         n = int(np.prod(shape))
         heads = np.empty(n)
+        limits = np.empty(n)
         weather = np.empty((7, n))
 
         def receive_grid(grid):
@@ -297,7 +305,8 @@ def worker():
             # Soil moisture changes at each VIC step. The groundwater head stays
             # fixed until MF6 finishes this window.
             receive_grid(heads)
-            vic.bridge_begin_window(n, heads, steps)
+            receive_grid(limits)
+            vic.bridge_begin_window(n, heads, limits, steps)
             total = np.zeros((3, n))
 
             for step_number in range(1, steps + 1):
